@@ -21,7 +21,7 @@ const { BreadcumbTitle } = lazy(() => import('./component/BreadcumbTitle'), 'Bre
 
 // import { CollectionManagerPage } from './component/CollectionsManager';
 const { CollectionManagerPage } = lazy(() => import('./component/CollectionsManager'), 'CollectionManagerPage');
-// import { DatabaseConnectionManagerPane } from './component/DatabaseConnectionManager';
+// import { DatabaseConnectionManager } from './component/DatabaseConnectionManager';
 const { DatabaseConnectionManagerPane } = lazy(
   () => import('./component/DatabaseConnectionManager'),
   'DatabaseConnectionManagerPane',
@@ -38,6 +38,9 @@ const { CollectionMainProvider } = lazy(
   () => import('./component/MainDataSourceManager/CollectionMainProvider'),
   'CollectionMainProvider',
 );
+
+// 新增：导入 MySQL 设置表单组件
+import { MySQLSettingsForm } from './types/mysql';
 
 export class PluginDataSourceManagerClient extends Plugin {
   types = new Map();
@@ -67,6 +70,13 @@ export class PluginDataSourceManagerClient extends Plugin {
     }));
 
     this.app.use(DatabaseConnectionProvider);
+
+    // 注册 MySQL 类型（客户端）以提供创建/编辑时的设置表单
+    this.registerType('mysql', {
+      name: 'mysql',
+      label: `{{t("MySQL", { ns: "${NAMESPACE}" })}}`,
+      DataSourceSettingsForm: MySQLSettingsForm,
+    });
 
     this.app.pluginSettingsManager.add(NAMESPACE, {
       title: `{{t("Data sources", { ns: "${NAMESPACE}" })}}`,

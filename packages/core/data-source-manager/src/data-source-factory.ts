@@ -31,7 +31,8 @@ export class DataSourceFactory {
     const environment = this.dataSourceManager.options.app?.environment;
     const { logger, sqlLogger, ...others } = options;
 
-    const opts = { logger, sqlLogger, ...others };
+    // Inject the data source type into options so downstream can infer dialect.
+    const opts = { type, logger, sqlLogger, ...others } as any;
 
     if (environment) {
       Object.assign(opts, environment.renderJsonTemplate(others));

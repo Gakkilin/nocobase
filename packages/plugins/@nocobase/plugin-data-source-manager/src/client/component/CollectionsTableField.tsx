@@ -26,11 +26,37 @@ const CollectionsTable = observer((tableProps: any) => {
 
   const { NAMESPACE, t } = tableProps;
   const defaultAddAllCollections =
-    tableProps.formValues?.options?.addAllCollections === undefined
+    (tableProps.formValues?.options?.addAllCollections ?? tableProps.formValues?.addAllCollections) === undefined
       ? true
-      : tableProps.formValues?.options?.addAllCollections;
+      : tableProps.formValues?.options?.addAllCollections ?? tableProps.formValues?.addAllCollections;
   const [addAllCollections, setaddAllCollections] = useState(defaultAddAllCollections);
-
+  // 将本地 addAllCollections 与表单值保持同步（含初始值与后续变更）
+  useEffect(() => {
+    tableProps.formSetValues?.('options.addAllCollections', addAllCollections);
+    tableProps.formSetValues?.('addAllCollections', addAllCollections);
+  }, [addAllCollections]);
+  const autoLoadOnManualModeRef = useRef(false);
+  const lastKeyRef = useRef(tableProps.dataSourceKey);
+  useEffect(() => {
+    // 如果创建模式下初始就是手动模式（未勾选），在连接信息完整后自动加载一次集合
+    const { formValues, dataSourceKey } = tableProps as any;
+    const options = formValues?.options?.collectionManager || formValues?.options || {};
+    const isOracle = formValues?.type === 'oracle';
+    const ready = isOracle
+      ? !!dataSourceKey
+      : !!(dataSourceKey && options.host && options.port && options.database && options.username);
+    if (tableProps.from === 'create' && addAllCollections === false && ready && !autoLoadOnManualModeRef.current) {
+      autoLoadOnManualModeRef.current = true;
+      handleLoadCollections();
+    }
+  }, [tableProps.from, addAllCollections, tableProps.formValues, tableProps.dataSourceKey, handleLoadCollections]);
+  useEffect(() => {
+    // 当数据源 key 变化时，允许再次自动加载
+    if (lastKeyRef.current !== tableProps.dataSourceKey) {
+      autoLoadOnManualModeRef.current = false;
+      lastKeyRef.current = tableProps.dataSourceKey;
+    }
+  }, [tableProps.dataSourceKey]);
   const displayCollections = useMemo(() => {
     const baseData = tableProps.value && tableProps.value.length > 0 ? tableProps.value : allCollections;
     let filteredData = baseData;
@@ -115,14 +141,20 @@ const CollectionsTable = observer((tableProps: any) => {
       setaddAllCollections(checked);
       if (tableProps.formSetValues) {
         tableProps.formSetValues('options.addAllCollections', checked);
+        tableProps.formSetValues('addAllCollections', checked);
+      }
+      // 创建模式下，切换到手动选择时自动加载一次集合
+      if (!checked && tableProps.from === 'create') {
+        handleLoadCollections();
       }
     },
-    [tableProps.formSetValues],
+    [tableProps.formSetValues, handleLoadCollections, tableProps.from],
   );
 
   const handleLoadCollections = useCallback(async () => {
     const { dataSourceKey: key, formValues, onChange, from } = tableProps;
-    const options = formValues?.options || {};
+    // 兼容 options.collectionManager 与旧 options 结构
+    const options = formValues?.options?.collectionManager || formValues?.options || {};
     const requiredText = t('is required');
     if (formValues.type !== 'oracle') {
       if (!key) {
@@ -155,7 +187,18 @@ const CollectionsTable = observer((tableProps: any) => {
     try {
       const params: any = {
         isFirst: from === 'create',
-        dbOptions: { ...options, type: formValues.type || 'mysql' },
+        dbOptions: {
+          type: formValues.type || 'mysql',
+          collectionManager: {
+            dialect: formValues.type || 'mysql',
+            host: options.host,
+            port: options.port,
+            database: options.database,
+            username: options.username,
+            password: options.password,
+            tablePrefix: options.tablePrefix,
+          },
+        },
       };
 
       const response = await api.request({
@@ -203,6 +246,8 @@ const CollectionsTable = observer((tableProps: any) => {
       if (onChange) {
         onChange(updatedData);
       }
+      tableProps.formSetValues?.('collections', updatedData);
+      setSelectAllForCurrentView(false);
     } catch (error) {
       console.error('Error loading collections:', error);
       message.error(t('Failed to load collections', { ns: NAMESPACE }));
@@ -353,6 +398,7 @@ const CollectionsTable = observer((tableProps: any) => {
         });
 
         tableProps.onChange?.(updatedAllData);
+        tableProps.formSetValues?.('collections', updatedAllData);
 
         setSelectAllForCurrentView(false);
       };
@@ -410,6 +456,11 @@ const CollectionsTable = observer((tableProps: any) => {
         setSelectAllForCurrentView(false);
       }
 
+      // 一旦有手动选择/取消选择，自动切换到“非全选”模式
+      setaddAllCollections(false);
+      tableProps.formSetValues?.('options.addAllCollections', false);
+      tableProps.formSetValues?.('addAllCollections', false);
+
       setSelectedMap(newSelectedMap);
 
       const updateCollections = () => {
@@ -433,6 +484,7 @@ const CollectionsTable = observer((tableProps: any) => {
         });
 
         tableProps.onChange?.(updatedAllData);
+        tableProps.formSetValues?.('collections', updatedAllData);
       };
 
       setTimeout(updateCollections, 0);
@@ -472,6 +524,7 @@ const CollectionsTable = observer((tableProps: any) => {
     }));
 
     tableProps.onChange?.(updatedAllData);
+    tableProps.formSetValues?.('collections', updatedAllData);
   }, [allData, tableProps.onChange]);
 
   const columns = useMemo(() => {
@@ -589,6 +642,11 @@ const CollectionsTable = observer((tableProps: any) => {
           <Checkbox checked={addAllCollections} onChange={(e) => handleAddAllCollectionsChange(e.target.checked)}>
             {t('Add all collections', { ns: NAMESPACE })}
           </Checkbox>
+          {!addAllCollections && (
+            <span style={{ marginLeft: 8, color: '#faad14', fontSize: 12 }}>
+              {t('未勾选时需“加载列表并选择”，否则不会保存', { ns: NAMESPACE })}
+            </span>
+          )}
         </div>
         <Input.Search
           placeholder={t('Search collection name', { ns: NAMESPACE })}
@@ -641,8 +699,18 @@ export const CollectionsTableField = (props: { NAMESPACE: string; t: (key: strin
       from,
       loadCollections,
       formValues: '{{$form.values}}',
-      options: '{{$form.values.options}}',
+      options: '{{$form.values.options?.collectionManager || $form.values.options}}',
       formSetValues: '{{$form.setValuesIn}}',
+    },
+    'x-validator': (value: any, rules: any, { form }: { form: any }) => {
+      const addAll = form?.values?.addAllCollections ?? form?.values?.options?.addAllCollections;
+      if (addAll === false) {
+        const selectedCount = Array.isArray(value) ? value.filter((i: any) => i?.selected === true).length : 0;
+        if (selectedCount === 0) {
+          return '请先加载并选择集合';
+        }
+      }
+      return '';
     },
     'x-reactions': [
       {
@@ -650,13 +718,13 @@ export const CollectionsTableField = (props: { NAMESPACE: string; t: (key: strin
         fulfill: {
           schema: {
             'x-component-props.dataSourceKey': '{{$deps[0]}}',
-            'x-component-props.options': '{{$deps[1]}}',
+            'x-component-props.options': '{{$deps[1]?.collectionManager || $deps[1]}}',
             'x-component-props.addAllCollectionsValue': '{{$deps[2]}}',
           },
         },
       },
       {
-        dependencies: ['..options.tablePrefix'],
+        dependencies: ['..options.tablePrefix', '..options.collectionManager.tablePrefix'],
         fulfill: {
           run: `
           $self.forceUpdate && $self.forceUpdate();
@@ -667,6 +735,8 @@ export const CollectionsTableField = (props: { NAMESPACE: string; t: (key: strin
         dependencies: ['..key'],
         fulfill: {
           run: `
+          const from = $self?.componentProps?.from;
+          const loadCollections = $self?.componentProps?.loadCollections;
           if ($deps[0] && from === 'edit' && loadCollections) {
             (async () => {
               const {data} = await loadCollections($deps[0]);

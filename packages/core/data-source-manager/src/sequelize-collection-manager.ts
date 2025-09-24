@@ -32,6 +32,11 @@ export class SequelizeCollectionManager implements ICollectionManager {
 
   setDataSource(dataSource: DataSource) {
     this.dataSource = dataSource;
+    // Attach and cache introspector if available
+    const ds: any = this.dataSource as any;
+    if (typeof ds.createDatabaseIntrospector === 'function' && this.db) {
+      ds.introspector = ds.createDatabaseIntrospector(this.db);
+    }
   }
 
   collectionsFilter() {
@@ -97,7 +102,9 @@ export class SequelizeCollectionManager implements ICollectionManager {
     return this.db.getCollection(name);
   }
 
-  removeCollection(name: string) {}
+  removeCollection(name: string) {
+    this.db.removeCollection(name);
+  }
 
   getCollections() {
     const collectionsFilter = this.collectionsFilter();

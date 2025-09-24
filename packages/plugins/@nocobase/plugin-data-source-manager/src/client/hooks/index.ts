@@ -82,7 +82,7 @@ export const useLoadCollections = () => {
 
 export const addDatasourceCollections = async (api, filterByTk, options: { collections; dbOptions }) => {
   const url = `dataSources/${filterByTk}/collections:add`;
-  const { collections: toBeAddedCollections, dbOptions } = options;
+  const { collections: toBeAddedCollections, dbOptions: rawDbOptions } = options;
   if (toBeAddedCollections.length) {
     const collections = [];
     for (const { name, selected } of toBeAddedCollections) {
@@ -90,6 +90,8 @@ export const addDatasourceCollections = async (api, filterByTk, options: { colle
         collections.push(name);
       }
     }
+    // Ensure backend proceeds with manual additions by explicitly setting addAllCollections=false
+    const dbOptions = { ...(rawDbOptions || {}), addAllCollections: false };
     await api.request({
       url,
       method: 'post',

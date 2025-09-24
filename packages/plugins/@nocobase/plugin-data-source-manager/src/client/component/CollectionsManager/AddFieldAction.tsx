@@ -232,20 +232,34 @@ const AddFieldAction = (props) => {
     const { exclude, include } = availableFieldInterfaces || {};
     const optionArr = [];
     fieldOptions.forEach((v) => {
-      if (v.key === 'relation') {
-        let children = [];
+      if (v.key === 'systemInfo') {
+        optionArr.push({
+          ...v,
+          children: v.children?.filter((child) => {
+            if (child.hidden) return false;
+            const childKey = child.name || child.value;
+            if (childKey === 'tableoid') {
+              if (include?.length) return include.includes(childKey);
+              return database?.dialect === 'postgres' || isDialect('postgres');
+            }
+            return typeof record[childKey] === 'boolean' ? record[childKey] : true;
+          }),
+        });
+      } else {
+        let children = [] as any[];
         if (include?.length) {
           include.forEach((k) => {
-            const field = v?.children?.find((h) => [k, k.interface].includes(h.value));
+            const field = v?.children?.find((h) => [k, (k as any)?.interface].includes(h.name || h.value));
             field &&
               children.push({
                 ...field,
-                targetScope: k?.targetScope,
+                targetScope: (k as any)?.targetScope,
               });
           });
         } else if (exclude?.length) {
-          children = v?.children?.filter((v) => {
-            return !exclude.includes(v.value);
+          children = v?.children?.filter((h) => {
+            const name = h.name || h.value;
+            return !exclude.includes(name);
           });
         } else {
           children = v?.children;
@@ -258,7 +272,7 @@ const AddFieldAction = (props) => {
       }
     });
     return optionArr;
-  }, [getTemplate, record]);
+  }, [getTemplate, record, database, isDialect]);
   const items = useMemo<MenuProps['items']>(() => {
     return getFieldOptions()
       .map((option) => {

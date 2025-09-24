@@ -17,7 +17,7 @@ import rolesConnectionResourcesResourcer from './resourcers/data-sources-resourc
 import databaseConnectionsRolesResourcer from './resourcers/data-sources-roles';
 import { rolesRemoteCollectionsResourcer } from './resourcers/roles-data-sources-collections';
 
-import { DataSourceManager, LoadingProgress } from '@nocobase/data-source-manager';
+import { DataSourceManager, LoadingProgress, SequelizeDataSource } from '@nocobase/data-source-manager';
 import lodash from 'lodash';
 import { DataSourcesRolesResourcesModel } from './models/connections-roles-resources';
 import { DataSourcesRolesResourcesActionModel } from './models/connections-roles-resources-action';
@@ -146,6 +146,9 @@ export class PluginDataSourceManagerServer extends Plugin {
       DataSourcesRolesResourcesActionModel,
       DataSourceModel,
     });
+
+    // 注册 mysql 数据源类型到服务端工厂
+    this.app.dataSourceManager.registerDataSourceType('mysql', SequelizeDataSource);
 
     this.app.db.on('dataSourcesFields.beforeCreate', async (model, options) => {
       const validatePresent = (name: string) => {
@@ -366,12 +369,16 @@ export class PluginDataSourceManagerServer extends Plugin {
       const { actionName, resourceName, params } = ctx.action;
       if (resourceName === 'dataSources' && (actionName === 'add' || actionName === 'update')) {
         const { values, filterByTk: dataSourceKey } = params;
-        if (values.options?.addAllCollections) {
+        const addAll = values?.options?.addAllCollections ?? values?.addAllCollections;
+        if (addAll) {
           let introspector: { getCollections: () => Promise<string[]> } = null;
           const dataSourceManager = ctx.app['dataSourceManager'] as DataSourceManager;
 
           if (actionName === 'add') {
-            const klass = dataSourceManager.factory.getClass(values.options.type);
+            const type = values?.type ?? values?.options?.type;
+            const klass = dataSourceManager.factory.getClass(type);
+            const renderedOptions = ctx.app.environment.renderJsonTemplate(values?.options || {});
+            const dbOptions = { ...renderedOptions, type };
             // @ts-ignore
             const dataSource = new klass(dbOptions);
             introspector = dataSource.collectionManager.dataSource.createDatabaseIntrospector(
